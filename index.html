@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Living Room - Splat Memory</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden; 
+    }
+
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+
+    #startButton {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 15px 30px;
+      font-size: 20px;
+      font-weight: bold;
+      color: white;
+      background-color: rgba(0, 0, 0, 0.95);
+      border: 2px solid white;
+      border-radius: 8px;
+      cursor: pointer;
+      z-index: 100;
+      transition: background-color 0.3s;
+    }
+
+    #startButton:hover {
+      background-color: rgba(255, 255, 255, 0.4);
+    }
+  </style>
+</head>
+
+<body>
+  <button id="startButton">点击进入场景 (开启沉浸式空间音频与交互)</button>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.180.0/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+        "@sparkjsdev/spark": "./spark.module.min.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    import { SparkRenderer, SplatMesh, SparkControls, utils } from "@sparkjsdev/spark";
+
+    const scene = new THREE.Scene();
+
+    // ==========================================
+    // 1. 灯光设置 (照亮你的餐桌)
+    // ==========================================
+    const ambientLight = new THREE.AmbientLight(0xffffff, 2.0); 
+    scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 4.0); 
+    directionalLight.position.set(5, 10, 7); 
+    scene.add(directionalLight);
+
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 1000);
+    camera.position.set(0, 1.6, 2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true }); 
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const localFrame = new THREE.Group();
+    scene.add(localFrame);
+    localFrame.add(camera);
+
+    const spark = new SparkRenderer({
+      renderer,
+      maxStdDev: Math.sqrt(5),
+    });
+    scene.add(spark);
+
+    const controls = new SparkControls({
+      canvas: renderer.domElement,
+    });
+    controls.pointerControls.reverseRotate = utils.isMobile();
+    controls.pointerControls.rotateSpeed *= 2.0;
+    controls.pointerControls.slideSpeed *= 0.75;
+
+    // 加载客厅高斯喷溅
+    const mySplat = new SplatMesh({
+      url: './assets/scene1.spz', 
+      lod: true,
+    });
+    scene.add(mySplat);
+
+    // ==========================================
+    // 2. 音频设置 
+    // ==========================================
+    const listener = new THREE.AudioListener();
+    camera.add(listener);
+
+    const audioLoader = new THREE.AudioLoader();
+    const grandmaAudio = new THREE.PositionalAudio(listener);
+    const cookingAudio = new THREE.PositionalAudio(listener);
+    const sweepingAudio = new THREE.PositionalAudio(listener);
+
+    let isUserEntered = false;
+
+    function setupAudio(audioObj, buffer) {
+      audioObj.setBuffer(buffer);
+      audioObj.setDistanceModel('linear'); 
+      audioObj.setRefDistance(1);          
+      audioObj.setMaxDistance(10);         
+      audioObj.setVolume(1.0);
+      audioObj.setLoop(true);
+      if (isUserEntered && !audioObj.isPlaying) {
+        audioObj.play();
+      }
+    }
+
+    audioLoader.load('./assets/grandma.mp3', (buffer) => setupAudio(grandmaAudio, buffer));
+    audioLoader.load('./assets/cooking.mp3', (buffer) => setupAudio(cookingAudio, buffer));
+    audioLoader.load('./assets/sweeping.mp3', (buffer) => setupAudio(sweepingAudio, buffer));
+
+    const startButton = document.getElementById('startButton');
+    startButton.addEventListener('click', () => {
+      startButton.style.display = 'none'; 
+      isUserEntered = true;
+      if (listener.context.state === 'suspended') {
+        listener.context.resume();
+      }
+      if (grandmaAudio.buffer && !grandmaAudio.isPlaying) grandmaAudio.play();
+      if (cookingAudio.buffer && !cookingAudio.isPlaying) cookingAudio.play();
+      if (sweepingAudio.buffer && !sweepingAudio.isPlaying) sweepingAudio.play();
+    });
+
+    // ==========================================
+    // 3. 实体加载与声音绑定
+    // ==========================================
+    
+    // 餐桌模型 + 老奶奶声音 
+    const gltfLoader = new GLTFLoader();
+    let my3DObject = null;
+    
+    gltfLoader.load('./assets/model.glb', (gltf) => {
+      my3DObject = gltf.scene;
+      my3DObject.scale.set(1.5, 1.5, 1.5); 
+      my3DObject.position.set(0, 0.4, 0); 
+      my3DObject.add(grandmaAudio);  
+      scene.add(my3DObject);
+    }, undefined, (error) => {
+      console.error('3D模型加载失败:', error);
+    });
+
+    // 炒菜声 (隐形节点)
+    const invisibleMat = new THREE.MeshBasicMaterial({transparent: true, opacity: 0});
+    const cookingNode = new THREE.Mesh(new THREE.SphereGeometry(0.1), invisibleMat);
+    cookingNode.position.set(1.5, 0.5, -1.5); 
+    cookingNode.add(cookingAudio);      
+    scene.add(cookingNode);
+
+    // 扫地声 (隐形节点)
+    const sweepingNode = new THREE.Mesh(new THREE.SphereGeometry(0.1), invisibleMat);
+    sweepingNode.position.set(-1.5, 0.5, -1.5); 
+    sweepingNode.add(sweepingAudio);      
+    scene.add(sweepingNode);
+
+    // ==========================================
+    // 4. 🌟 Spark 交互：射线检测 (点击触发互动)
+    // ==========================================
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    window.addEventListener('click', (event) => {
+      // 防止点击“进入场景”按钮时误触模型
+      if (event.target.id === 'startButton') return;
+
+      // 1. 将鼠标点击位置换算成 Three.js 标准设备坐标 (-1 到 +1)
+      mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+      // 2. 从相机发射一条穿过鼠标位置的不可见射线
+      raycaster.setFromCamera(mouse, camera);
+
+      // 3. 检测射线是否击中了餐桌
+      if (my3DObject) {
+        // true 表示检测模型的所有子网格
+        const intersects = raycaster.intersectObject(my3DObject, true);
+        
+        if (intersects.length > 0) {
+          // 💡 触发特效：让餐桌瞬间旋转 180 度！
+          my3DObject.rotation.y += Math.PI; 
+          console.log("互动成功！餐桌被点击了。");
+        }
+      }
+    });
+
+    // ==========================================
+    // 5. 渲染循环
+    // ==========================================
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    renderer.setAnimationLoop(() => {
+      controls.update(localFrame, camera);
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+
+</html>
